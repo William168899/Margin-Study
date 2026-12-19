@@ -1,0 +1,255 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A1000000000000000000000E /* ChatGPTSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000E /* ChatGPTSignIn.swift */; };
+		A1000000000000000000000F /* ChatGPTService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000F /* ChatGPTService.swift */; };
+		A10000000000000000000010 /* ChatGPTPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010 /* ChatGPTPlan.swift */; };
+		A10000000000000000000001 /* MarginStudy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* MarginStudy.swift */; };
+		A10000000000000000000002 /* PracticeProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* PracticeProvider.swift */; };
+		A10000000000000000000003 /* PracticeSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* PracticeSettings.swift */; };
+		A10000000000000000000004 /* PreviewCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* PreviewCapture.swift */; };
+		A1000000000000000000000D /* LoginItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* LoginItem.swift */; };
+		A10000000000000000000005 /* PreviewInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* PreviewInteraction.swift */; };
+		A10000000000000000000006 /* PreviewPractice.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* PreviewPractice.swift */; };
+		A10000000000000000000007 /* QuestionImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* QuestionImage.swift */; };
+		A10000000000000000000008 /* StudyMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* StudyMenu.swift */; };
+		A10000000000000000000011 /* MenuAnswer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* MenuAnswer.swift */; };
+		A10000000000000000000012 /* MathNotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000012 /* MathNotation.swift */; };
+		A10000000000000000000013 /* IslandLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* IslandLink.swift */; };
+		A10000000000000000000009 /* Tutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* Tutor.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A2000000000000000000000E /* ChatGPTSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTSignIn.swift; sourceTree = "<group>"; };
+		A2000000000000000000000F /* ChatGPTService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTService.swift; sourceTree = "<group>"; };
+		A20000000000000000000010 /* ChatGPTPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTPlan.swift; sourceTree = "<group>"; };
+		A20000000000000000000001 /* MarginStudy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarginStudy.swift; sourceTree = "<group>"; };
+		A20000000000000000000002 /* PracticeProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeProvider.swift; sourceTree = "<group>"; };
+		A20000000000000000000003 /* PracticeSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeSettings.swift; sourceTree = "<group>"; };
+		A20000000000000000000004 /* PreviewCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewCapture.swift; sourceTree = "<group>"; };
+		A2000000000000000000000D /* LoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginItem.swift; sourceTree = "<group>"; };
+		A20000000000000000000005 /* PreviewInteraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewInteraction.swift; sourceTree = "<group>"; };
+		A20000000000000000000006 /* PreviewPractice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewPractice.swift; sourceTree = "<group>"; };
+		A20000000000000000000007 /* QuestionImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestionImage.swift; sourceTree = "<group>"; };
+		A20000000000000000000008 /* StudyMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyMenu.swift; sourceTree = "<group>"; };
+		A20000000000000000000011 /* MenuAnswer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuAnswer.swift; sourceTree = "<group>"; };
+		A20000000000000000000012 /* MathNotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MathNotation.swift; sourceTree = "<group>"; };
+		A20000000000000000000013 /* IslandLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IslandLink.swift; sourceTree = "<group>"; };
+		A20000000000000000000009 /* Tutor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tutor.swift; sourceTree = "<group>"; };
+		A2000000000000000000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A2000000000000000000000B /* MakeIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MakeIcon.swift; sourceTree = "<group>"; };
+		A2000000000000000000000C /* Margin Study.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Margin Study.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		A30000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				A30000000000000000000002 /* Sources */,
+				A30000000000000000000003 /* Resources */,
+				A30000000000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A30000000000000000000002 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				A20000000000000000000001 /* MarginStudy.swift */,
+				A2000000000000000000000E /* ChatGPTSignIn.swift */,
+				A2000000000000000000000F /* ChatGPTService.swift */,
+				A20000000000000000000010 /* ChatGPTPlan.swift */,
+				A20000000000000000000002 /* PracticeProvider.swift */,
+				A20000000000000000000003 /* PracticeSettings.swift */,
+				A20000000000000000000004 /* PreviewCapture.swift */,
+				A2000000000000000000000D /* LoginItem.swift */,
+				A20000000000000000000005 /* PreviewInteraction.swift */,
+				A20000000000000000000006 /* PreviewPractice.swift */,
+				A20000000000000000000007 /* QuestionImage.swift */,
+				A20000000000000000000008 /* StudyMenu.swift */,
+				A20000000000000000000011 /* MenuAnswer.swift */,
+				A20000000000000000000012 /* MathNotation.swift */,
+				A20000000000000000000013 /* IslandLink.swift */,
+				A20000000000000000000009 /* Tutor.swift */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		A30000000000000000000003 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A2000000000000000000000A /* Info.plist */,
+				A2000000000000000000000B /* MakeIcon.swift */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		A30000000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (A2000000000000000000000C /* Margin Study.app */,);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A40000000000000000000001 /* Margin Study */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A80000000000000000000002 /* Build configuration list for PBXNativeTarget "Margin Study" */;
+			buildPhases = (
+				A50000000000000000000001 /* Sources */,
+				A50000000000000000000002 /* Generate App Icon */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = "Margin Study";
+			productName = "Margin Study";
+			productReference = A2000000000000000000000C /* Margin Study.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A60000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2700;
+			};
+			buildConfigurationList = A80000000000000000000001 /* Build configuration list for PBXProject "Margin Study" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base,);
+			mainGroup = A30000000000000000000001;
+			productRefGroup = A30000000000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A40000000000000000000001 /* Margin Study */,);
+		};
+/* End PBXProject section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A50000000000000000000002 /* Generate App Icon */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ("$(SRCROOT)/Resources/MakeIcon.swift",);
+			name = "Generate App Icon";
+			outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AppIcon.icns",);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nmkdir -p \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nxcrun --sdk macosx swift -module-cache-path \"$TARGET_TEMP_DIR/icon-module-cache\" \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A50000000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000001 /* MarginStudy.swift in Sources */,
+				A1000000000000000000000E /* ChatGPTSignIn.swift in Sources */,
+				A1000000000000000000000F /* ChatGPTService.swift in Sources */,
+				A10000000000000000000010 /* ChatGPTPlan.swift in Sources */,
+				A10000000000000000000002 /* PracticeProvider.swift in Sources */,
+				A10000000000000000000003 /* PracticeSettings.swift in Sources */,
+				A10000000000000000000004 /* PreviewCapture.swift in Sources */,
+				A1000000000000000000000D /* LoginItem.swift in Sources */,
+				A10000000000000000000005 /* PreviewInteraction.swift in Sources */,
+				A10000000000000000000006 /* PreviewPractice.swift in Sources */,
+				A10000000000000000000007 /* QuestionImage.swift in Sources */,
+				A10000000000000000000008 /* StudyMenu.swift in Sources */,
+				A10000000000000000000011 /* MenuAnswer.swift in Sources */,
+				A10000000000000000000012 /* MathNotation.swift in Sources */,
+				A10000000000000000000013 /* IslandLink.swift in Sources */,
+				A10000000000000000000009 /* Tutor.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		A70000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A70000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A70000000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXECUTABLE_NAME = MarginStudy;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.local.marginstudy;
+				PRODUCT_NAME = "Margin Study";
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Debug;
+		};
+		A70000000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXECUTABLE_NAME = MarginStudy;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.local.marginstudy;
+				PRODUCT_NAME = "Margin Study";
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A80000000000000000000001 /* Build configuration list for PBXProject "Margin Study" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A70000000000000000000001 /* Debug */, A70000000000000000000002 /* Release */,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A80000000000000000000002 /* Build configuration list for PBXNativeTarget "Margin Study" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A70000000000000000000003 /* Debug */, A70000000000000000000004 /* Release */,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A60000000000000000000001 /* Project object */;
+}

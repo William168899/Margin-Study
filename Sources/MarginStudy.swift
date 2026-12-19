@@ -1,0 +1,815 @@
+import AppKit
+import Combine
+import SwiftUI
+import UniformTypeIdentifiers
+
+@main
+struct MarginStudyApp: App {
+    @Environment(\.openWindow) private var openWindow
+    @StateObject private var session = StudySession()
+    @StateObject private var menuBar = StudyMenuBar()
+    @StateObject private var practice = PreviewPractice()
+    @StateObject private var loginItem = LoginItem()
+
+    var body: some Scene {
+        Window("Margin Study", id: "study") {
+            StudyWindow(session: session, practice: practice)
+                .onAppear {
+                    menuBar.configure(session: session, practice: practice,
+                                      openStudyWindow: openStudyWindow, openSettings: openSettings)
+                    session.onAsk = { [weak practice = practice] in practice?.showEditorAnswer() }
+                    practice.startShortcuts(openFallback: { [weak session = session, openWindow] mode in
+                        guard let session else { return }
+                        NSApp.activate()
+                        openWindow(id: "study")
+                        switch mode {
+                        case .point:
+                            session.reviewCopiedQuestion()
+                        case .region:
+                            DispatchQueue.main.async { session.showingImporter = true }
+                        }
+                    }, revealAnswer: { [weak menuBar = menuBar] in
+                        menuBar?.show(focus: false)
+                    })
+                    if practice.openSetupOnFirstLaunch() {
+                        DispatchQueue.main.async(execute: openSettings)
+                    }
+                }
+                .task {
+                    guard await loginItem.applyLaunchRequest() else { return }
+                    practice.refreshPermission()
+                    let startup = loginItem.isEnabled ? "enabled" : loginItem.message ?? "disabled"
+                    let capture = practice.hasPermission ? "allowed" : "permission needed"
+                    let status = "Open at Login: \(startup)\nScreen Recording: \(capture)\n"
+                    FileHandle.standardOutput.write(Data(status.utf8))
+                    if !loginItem.isEnabled || !practice.hasPermission { openSettings() }
+                }
+        }
+        .defaultSize(width: 930, height: 590)
+        .commands {
+            CommandMenu("Practice") {
+                Button("Explain in Menu Bar") {
+                    guard NSApp.isActive, NSApp.mainWindow?.isVisible == true else { return }
+                    session.ask(.explain, configuration: practice.configuration)
+                    if practice.opensAnswerPanel { menuBar.show() }
+                }
+                .keyboardShortcut("c", modifiers: shortcutModifiers)
+                .disabled(!session.canAsk(configuration: practice.configuration) || session.showingImporter)
+                Button("Import Image…") {
+                    openStudyWindow()
+                    DispatchQueue.main.async { session.showingImporter = true }
+                }
+                .keyboardShortcut("r", modifiers: shortcutModifiers)
+                .disabled(session.showingImporter)
+                Button("Show Menu Bar Panel") { menuBar.show() }
+            }
+            CommandGroup(after: .appInfo) {
+                Button("Settings…", action: openSettings)
+                    .keyboardShortcut(",", modifiers: .command)
+            }
+        }
+
+        Window("Margin Study Settings", id: "practiceSettings") {
+            PracticeSettings(practice: practice, loginItem: loginItem, clearSession: {
+                practice.clear()
+                session.clear()
+            }) {
+                session.use(StudyExample.examples[1])
+                session.ask(.explain, configuration: practice.configuration)
+                openStudyWindow()
+            }
+            .onChange(of: practice.provider) { session.providerChanged() }
+        }
+        .defaultSize(width: 550, height: 640)
+    }
+
+    private var shortcutModifiers: EventModifiers {
+        practice.useAlternateShortcuts ? [.control, .option, .shift] : [.control, .option]
+    }
+
+    private func openStudyWindow() {
+        NSApp.activate()
+        openWindow(id: "study")
+    }
+
+    private func openSettings() {
+        NSApp.activate()
+        openWindow(id: "practiceSettings")
+    }
+}
+
+@MainActor
+private final class StudyMenuBar: NSObject, ObservableObject {
+    private var statusItem: NSStatusItem?
+    private let island = IslandLink()
+    private let popover = NSPopover()
+    private var statusSubscription: AnyCancellable?
+    private var answerSubscription: AnyCancellable?
+    private var lastStatus: MenuStatus?
+    private weak var session: StudySession?
+    private weak var practice: PreviewPractice?
+
+    func configure(
+        session: StudySession, practice: PreviewPractice,
+        openStudyWindow: @escaping () -> Void, openSettings: @escaping () -> Void
+    ) {
+        guard statusItem == nil else { return }
+        self.session = session
+        self.practice = practice
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem = item
+        item.button?.imagePosition = .imageLeading
+        item.button?.target = self
+        item.button?.action = #selector(toggle)
+
+        let content = MenuBarStudyNotes(session: session, practice: practice,
+            openStudyWindow: { [weak self] in
+                self?.popover.performClose(nil)
+                openStudyWindow()
+            }, openSettings: { [weak self] in
+                self?.popover.performClose(nil)
+                openSettings()
+            }, captureFromMenu: { [weak self, weak practice] mode in
+                practice?.startFromMenu(mode) { self?.popover.performClose(nil) }
+            }
+        )
+        let hosting = NSHostingController(rootView: content)
+        hosting.sizingOptions = [.intrinsicContentSize, .preferredContentSize]
+        popover.contentViewController = hosting
+        popover.behavior = .transient
+        popover.animates = false
+        island.observe { [weak session, weak practice] in
+            guard let session, let practice else { return .idle }
+            return session.menuState(practice)
+        }
+        // Observe actual completions, not menu redraws or switching back to an
+        // old reply. Read after the publishing method has cleared its busy state.
+        answerSubscription = practice.$latest.dropFirst().compactMap { $0?.menu.id }
+            .merge(with: session.$reply.dropFirst().compactMap { $0?.menu.id })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] id in self?.island.answerReady(id) }
+        updateIcon(session: session, practice: practice)
+        statusSubscription = practice.objectWillChange
+            .merge(with: session.objectWillChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak session, weak practice] _ in
+                guard let session, let practice else { return }
+                self?.island.refresh()
+                self?.updateIcon(session: session, practice: practice)
+            }
+    }
+
+    func show(focus: Bool = true) {
+        guard !popover.isShown, let button = statusItem?.button, button.window != nil else { return }
+        practice?.rememberForegroundApp()
+        if let session, let practice { updateIcon(session: session, practice: practice) }
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        if focus { popover.contentViewController?.view.window?.makeKey() }
+    }
+
+    @objc private func toggle() {
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            show()
+        }
+    }
+
+    private func updateIcon(session: StudySession, practice: PreviewPractice) {
+        let status = session.menuState(practice).status
+        guard status != lastStatus, let button = statusItem?.button else { return }
+        lastStatus = status
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        let title = status.title(font: font)
+        let icon = NSImage(systemSymbolName: status.symbol, accessibilityDescription: nil)
+        icon?.isTemplate = true
+        button.font = font
+        button.image = icon
+        button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        let displayed = title.isEmpty ? "" : " " + title
+        if let styled = MathNotation.statusText(displayed, font: font) {
+            button.attributedTitle = styled
+        } else {
+            button.title = displayed
+        }
+        let label = status.description == "Margin Study" ? status.description : "Margin Study · " + status.description
+        button.setAccessibilityLabel(label)
+        button.toolTip = label
+    }
+}
+
+private extension StudySession {
+    func menuState(_ practice: PreviewPractice) -> StudyMenuState {
+        if practice.showsPreview {
+            if let stage = practice.stage {
+                return .working(stage.label, selecting: stage == .selecting || stage == .choosingPoint)
+            }
+            if let issue = practice.issue {
+                return .failure(issue, permission: practice.permissionRequired, plan: practice.planIssue)
+            }
+            guard let result = practice.latest else { return .idle }
+            if result.answer.status == .needsContext {
+                return .needsContext(result.menu.explanation, result.image)
+            }
+            return .result(result.menu, crop: result.image)
+        }
+        if let activity { return .working(activity.label, selecting: false) }
+        if let issue { return .failure(issue, permission: false, plan: planIssue) }
+        if let reply { return .result(reply.menu, crop: nil) }
+        return .idle
+    }
+}
+
+private struct MenuBarStudyNotes: View {
+    @ObservedObject var session: StudySession
+    @ObservedObject var practice: PreviewPractice
+    let openStudyWindow: () -> Void
+    let openSettings: () -> Void
+    let captureFromMenu: (PreviewPractice.Mode) -> Void
+
+    var body: some View {
+        StudyMenu(practice: practice, state: session.menuState(practice),
+                  openStudyWindow: openStudyWindow, openSettings: openSettings, captureFromMenu: captureFromMenu,
+                  explainCopiedQuestion: { session.explainCopiedQuestion(configuration: practice.configuration) },
+                  clear: { practice.showsPreview ? practice.clear() : session.invalidateReply() },
+                  cancel: { practice.showsPreview ? practice.cancel() : session.cancel() },
+                  quit: { NSApp.terminate(nil) })
+    }
+}
+
+private struct StudyExample: Identifiable {
+    let id: String
+    let question: String
+    let hint: String
+    let explanation: String
+
+    static let examples = [
+        StudyExample(
+            id: "Order of operations",
+            question: "What is 18 + 6 × (4 − 1)?",
+            hint: "Start inside the parentheses. What do you get when you subtract 1 from 4?",
+            explanation: "The answer is **36**.\n\n1. Subtract 1 from 4 to get 3.\n2. Multiply 6 by 3 to get 18.\n3. Add 18 and 18 to get 36."
+        ),
+        StudyExample(
+            id: "Multiple choice",
+            question: "Which of these is a renewable energy source?\n\nA. Natural gas\nB. Coal\nC. Wind\nD. Oil",
+            hint: "Think about which source is replenished naturally as it’s used.",
+            explanation: "**C. Wind.** Wind forms naturally as uneven heating of Earth's surface causes air to move. Wind turbines draw energy from that moving air. Coal, oil, and natural gas take millions of years to form."
+        ),
+        StudyExample(
+            id: "Select all that apply",
+            question: "Which of these numbers are prime? Select all that apply.\n\nA. 7\nB. 9\nC. 13\nD. 21",
+            hint: "A prime number has exactly two positive factors: 1 and itself. Try dividing each number by 2 and 3.",
+            explanation: "**A and C.** Both 7 and 13 have only two positive factors. The other numbers can be factored as 9 = 3 × 3 and 21 = 3 × 7."
+        ),
+        StudyExample(
+            id: "Matching",
+            question: "Match each planet to its feature.\n\n1. Mars\n2. Jupiter\n3. Saturn\n\nA. Great Red Spot\nB. Most prominent rings\nC. Red, iron-rich surface",
+            hint: "Start with the feature you recognize most easily. Which planet is often called the Red Planet?",
+            explanation: "**1 → C, 2 → A, 3 → B.** Iron oxide in Mars’s surface gives that planet its red color. Jupiter's Great Red Spot is a storm. Saturn is famous for its bright rings, which contain ice and rock."
+        ),
+        StudyExample(
+            id: "Short answer",
+            question: "Why does a metal spoon feel colder than a wooden spoon at the same room temperature?",
+            hint: "Compare how quickly heat can move from your hand into each spoon.",
+            explanation: "**Metal conducts heat faster than wood.** Both spoons begin at the same temperature. When you touch the metal spoon, heat leaves your hand faster, so your skin cools more quickly and the metal feels colder."
+        )
+    ]
+}
+
+@MainActor
+private final class StudySession: ObservableObject {
+    enum Activity {
+        case readingImage
+        case preparing(TutorMode)
+
+        var label: String {
+            switch self {
+            case .readingImage: "Reading the image…"
+            case .preparing(.hint): "Preparing a hint…"
+            case .preparing(.explain): "Preparing an explanation…"
+            }
+        }
+    }
+
+    struct Reply {
+        let mode: TutorMode
+        let text: String
+        let menu: MenuAnswer
+
+        init(mode: TutorMode, text: String) {
+            self.mode = mode
+            self.text = MathNotation.format(text)
+            self.menu = MenuAnswer(formattedEditor: self.text, mode: mode)
+        }
+
+        var title: String { mode == .hint ? "Hint" : "Explanation" }
+    }
+
+    @Published private(set) var question = ""
+    @Published private(set) var reply: Reply?
+    @Published private(set) var activity: Activity?
+    @Published private(set) var issue: String?
+    @Published private(set) var planIssue: ChatGPTError?
+    @Published private(set) var image: ImportedQuestionImage?
+    @Published private(set) var includeImage = false
+    @Published var showingImporter = false
+    @Published var dropTargeted = false
+    var onAsk: (() -> Void)?
+    private var example: StudyExample?
+    private var task: Task<Void, Never>?
+
+    var isReadingImage: Bool {
+        if case .readingImage = activity { return true }
+        return false
+    }
+
+    var hasQuestion: Bool {
+        !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func canAsk(configuration: PracticeProviderConfiguration) -> Bool {
+        !isReadingImage && (hasQuestion || (includeImage && configuration.canUseEditorImages))
+    }
+
+    func edit(_ text: String) {
+        guard text != question else { return }
+        invalidateReply()
+        question = text
+        example = nil
+    }
+
+    func use(_ sample: StudyExample) {
+        clear()
+        example = sample
+        question = sample.question
+    }
+
+    func removeImage() {
+        invalidateReply()
+        image = nil
+        includeImage = false
+    }
+
+    func setIncludeImage(_ include: Bool) {
+        invalidateReply()
+        includeImage = include
+    }
+
+    func clear() {
+        invalidateReply()
+        example = nil
+        image = nil
+        includeImage = false
+        question = ""
+    }
+
+    func loadImage(_ url: URL) {
+        importImage { try await QuestionImage.read(at: url) }
+    }
+
+    func pasteImage() {
+        let pasteboard = NSPasteboard.general
+        let imageTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, .init(UTType.jpeg.identifier)]
+        guard let type = pasteboard.availableType(from: imageTypes), let data = pasteboard.data(forType: type) else {
+            invalidateReply()
+            issue = "Copy an image first, then choose Paste Image."
+            return
+        }
+        importImage { try await QuestionImage.read(data: data) }
+    }
+
+    private func importImage(_ read: @escaping () async throws -> ImportedQuestionImage) {
+        start(.readingImage) {
+            let imported = try await read()
+            try Task.checkCancellation()
+            self.image = imported
+            self.includeImage = imported.text.isEmpty
+            self.example = nil
+            self.question = imported.text
+        }
+    }
+
+    func showImportError(_ error: Error) {
+        invalidateReply()
+        issue = error.localizedDescription
+    }
+
+    func explainCopiedQuestion(configuration: PracticeProviderConfiguration) {
+        guard reviewCopiedQuestion() else { return }
+        ask(.explain, configuration: configuration)
+    }
+
+    @discardableResult
+    func reviewCopiedQuestion() -> Bool {
+        onAsk?()
+        let pasteboard = NSPasteboard.general
+        let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+        guard pasteboard.types?.contains(concealed) != true,
+              let text = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else {
+            invalidateReply()
+            issue = "Copy the practice question first, or paste it directly into the Question field."
+            return false
+        }
+        let link = URL(string: text)
+        let isWebLink = link?.host != nil && ["http", "https"].contains(link?.scheme?.lowercased() ?? "")
+        let looksLikeKey = text.hasPrefix("sk-") && !text.contains(where: \.isWhitespace)
+        guard !isWebLink && !looksLikeKey else {
+            invalidateReply()
+            issue = "Copy the text of the question and any answer choices."
+            return false
+        }
+        clear()
+        question = text
+        return true
+    }
+
+    func ask(_ mode: TutorMode, configuration: PracticeProviderConfiguration) {
+        guard canAsk(configuration: configuration) else { return }
+        onAsk?()
+        if let example {
+            invalidateReply()
+            reply = Reply(mode: mode, text: mode == .hint ? example.hint : example.explanation)
+            return
+        }
+        let prompt = question
+        let attachment = includeImage && configuration.canUseEditorImages ? image?.jpeg : nil
+        start(.preparing(mode)) {
+            let text = try await PracticeProvider.respond(to: prompt, mode: mode, image: attachment,
+                                                          configuration: configuration)
+            try Task.checkCancellation()
+            self.reply = Reply(mode: mode, text: text)
+        }
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
+        activity = nil
+    }
+
+    func providerChanged() {
+        if case .preparing = activity { cancel() }
+        issue = nil
+        planIssue = nil
+    }
+
+    func invalidateReply() {
+        cancel()
+        reply = nil
+        issue = nil
+        planIssue = nil
+    }
+
+    private func start(_ progress: Activity, work: @escaping @MainActor () async throws -> Void) {
+        invalidateReply()
+        activity = progress
+        task = Task {
+            defer {
+                if !Task.isCancelled {
+                    activity = nil
+                    task = nil
+                }
+            }
+            do {
+                try await work()
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                planIssue = error as? ChatGPTError
+                issue = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct StudyWindow: View {
+    @ObservedObject var session: StudySession
+    @ObservedObject var practice: PreviewPractice
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            header
+
+            HStack(spacing: 16) {
+                questionPanel
+                StudyNotes(session: session)
+            }
+        }
+        .padding(24)
+        .frame(minWidth: 730, minHeight: 505)
+        .background(StudyColor.desk)
+        .tint(StudyColor.accent)
+        .fileImporter(isPresented: $session.showingImporter, allowedContentTypes: [.image]) { result in
+            switch result {
+            case .success(let url): session.loadImage(url)
+            case .failure(let error): session.showImportError(error)
+            }
+        }
+        .onDisappear { session.cancel() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 13) {
+            Image(systemName: "book.closed.fill")
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 46, height: 46)
+                .background(StudyColor.brand, in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
+            Text("Margin Study")
+                .font(.system(size: 33, weight: .medium, design: .serif))
+                .foregroundStyle(StudyColor.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Label(practice.provider.title, systemImage: practice.provider == .apple ? "lock.shield" : "cloud")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(StudyColor.muted)
+                .help(practice.provider == .apple
+                      ? "Questions and images stay on this Mac."
+                      : "When you ask, the question and any included image are sent to OpenAI.")
+        }
+    }
+
+    private var questionPanel: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack {
+                PanelTitle(title: "Question", symbol: "text.alignleft")
+                Spacer()
+                Button {
+                    session.showingImporter = true
+                } label: {
+                    Label("Import Image…", systemImage: "photo")
+                }
+                .keyboardShortcut("o", modifiers: .command)
+                .help("Choose a picture with a practice question. You can also drop one here.")
+                Button {
+                    session.pasteImage()
+                } label: {
+                    Image(systemName: "clipboard")
+                }
+                .keyboardShortcut("v", modifiers: [.command, .shift])
+                .accessibilityLabel("Paste Image")
+                .help("Paste a copied image.")
+            }
+
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: Binding(get: { session.question }, set: session.edit))
+                    .font(.system(size: 15))
+                    .lineSpacing(4)
+                    .scrollContentBackground(.hidden)
+                    .padding(9)
+                    .disabled(session.isReadingImage)
+                    .accessibilityLabel("Practice question")
+                if session.question.isEmpty {
+                    Text("Type or paste a practice question, or drop an image here.")
+                        .font(.system(size: 15))
+                        .foregroundStyle(StudyColor.muted)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 16)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxHeight: .infinity)
+            .background(StudyColor.editor, in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(StudyColor.line, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+
+            if let imported = session.image {
+                attachmentRow(imported)
+            }
+
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(StudyExample.examples) { item in
+                        Button(item.id) { session.use(item) }
+                    }
+                    Divider()
+                    Button("Clear Question") { session.clear() }
+                        .disabled(session.question.isEmpty && session.image == nil && session.issue == nil)
+                } label: {
+                    Label("Examples", systemImage: "square.stack")
+                }
+                .fixedSize()
+                Spacer(minLength: 2)
+                Button {
+                    session.ask(.hint, configuration: practice.configuration)
+                } label: {
+                    Label("Hint", systemImage: "lightbulb")
+                }
+                .disabled(!session.canAsk(configuration: practice.configuration))
+                Button {
+                    session.ask(.explain, configuration: practice.configuration)
+                } label: {
+                    Text("Explain")
+                        .padding(.horizontal, 7)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!session.canAsk(configuration: practice.configuration))
+                .keyboardShortcut(.return, modifiers: .command)
+            }
+            .controlSize(.large)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(StudyColor.paper, in: RoundedRectangle(cornerRadius: 15))
+        .overlay {
+            RoundedRectangle(cornerRadius: 15)
+                    .strokeBorder(session.dropTargeted ? StudyColor.accent : StudyColor.line, lineWidth: session.dropTargeted ? 2 : 1)
+                .allowsHitTesting(false)
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first, url.isFileURL else { return false }
+            session.loadImage(url)
+            return true
+        } isTargeted: {
+            session.dropTargeted = $0
+        }
+    }
+
+    private func attachmentRow(_ imported: ImportedQuestionImage) -> some View {
+        HStack(spacing: 9) {
+            if let preview = NSImage(data: imported.jpeg) {
+                Image(nsImage: preview)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 38, height: 30)
+                    .background(StudyColor.paper, in: RoundedRectangle(cornerRadius: 4))
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Imported image")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(attachmentInstruction(imported))
+                    .font(.caption)
+                    .foregroundStyle(StudyColor.muted)
+            }
+            Spacer()
+            if practice.configuration.canUseEditorImages {
+                Toggle("Include image", isOn: Binding(get: { session.includeImage }, set: session.setIncludeImage))
+                    .toggleStyle(.checkbox)
+                    .controlSize(.small)
+                    .fixedSize()
+                    .help("Include visual details from the image when asking about a graph or diagram.")
+            }
+            Button {
+                session.removeImage()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(StudyColor.muted)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove image")
+        }
+    }
+
+    private func attachmentInstruction(_ imported: ImportedQuestionImage) -> String {
+        if practice.configuration.canUseEditorImages {
+            return imported.text.isEmpty ? "Type a question about it or ask directly." : "Check the extracted text."
+        }
+        if imported.text.isEmpty { return "No text found. Type the question to continue." }
+        return "Check the text. Describe any diagram it refers to."
+    }
+}
+
+private struct StudyNotes: View {
+    @Environment(\.openWindow) private var openWindow
+    @ObservedObject var session: StudySession
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 17) {
+            PanelTitle(title: "Study notes", symbol: "text.book.closed")
+            Rectangle()
+                .fill(StudyColor.line)
+                .frame(height: 1)
+                .accessibilityHidden(true)
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(StudyColor.notes, in: RoundedRectangle(cornerRadius: 15))
+        .overlay {
+            RoundedRectangle(cornerRadius: 15)
+                .strokeBorder(StudyColor.line, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let activity = session.activity {
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(activity.label)
+                    .font(.callout)
+                    .foregroundStyle(StudyColor.muted)
+                Button("Cancel") { session.cancel() }
+                    .controlSize(.small)
+            }
+        } else if let issue = session.issue {
+            VStack(spacing: 12) {
+                noteMessage("Couldn’t complete that", detail: issue, symbol: "exclamationmark.circle")
+                if let error = session.planIssue {
+                    PlanRecovery(error: error) { openWindow(id: "practiceSettings") }
+                }
+            }
+        } else if let reply = session.reply {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label(reply.title,
+                          systemImage: reply.mode == .hint ? "lightbulb" : "checkmark.circle")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(StudyColor.accent)
+                    Text(MathNotation.richText(reply.text, size: 15))
+                        .font(.system(size: 15))
+                        .lineSpacing(5)
+                        .foregroundStyle(StudyColor.ink)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 8)
+            }
+        } else {
+            noteMessage(
+                "Start with a hint",
+                detail: "Try it yourself first, then choose Explain to check your thinking.",
+                symbol: "lightbulb"
+            )
+        }
+    }
+
+    private func noteMessage(_ title: String, detail: String, symbol: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 24, weight: .regular))
+                .foregroundStyle(StudyColor.accent)
+                .frame(width: 52, height: 52)
+                .background(StudyColor.iconWell, in: RoundedRectangle(cornerRadius: 14))
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.system(size: 23, weight: .medium, design: .serif))
+                .foregroundStyle(StudyColor.ink)
+            Text(detail)
+                .font(.callout)
+                .foregroundStyle(StudyColor.muted)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 260)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(8)
+    }
+
+}
+
+private struct PanelTitle: View {
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .foregroundStyle(StudyColor.accent)
+                .accessibilityHidden(true)
+            Text(title)
+                .foregroundStyle(StudyColor.ink)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .font(.system(size: 15, weight: .semibold))
+    }
+}
+
+enum StudyColor {
+    static let brand = Color(red: 0.14, green: 0.30, blue: 0.26)
+    static let desk = adaptive(0xEFEEE7, 0x1A2321)
+    static let paper = adaptive(0xFCFBF8, 0x232D2A)
+    static let editor = adaptive(0xFFFFFF, 0x1D2724)
+    static let notes = adaptive(0xF5F4EC, 0x26322E)
+    static let ink = adaptive(0x202D28, 0xEFF4ED)
+    static let muted = adaptive(0x586861, 0xB6C4BB)
+    static let accent = adaptive(0x315E50, 0x9DD1BA)
+    static let warning = adaptive(0x994418, 0xFFBD86)
+    static let iconWell = adaptive(0xE4EBE1, 0x35463C)
+    static let line = adaptive(0xDADFD6, 0x3D4C44)
+
+    private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let mode = appearance.bestMatch(from: [.darkAqua, .aqua])
+            let rgb = mode == .darkAqua ? dark : light
+            return NSColor(
+                srgbRed: CGFloat((rgb >> 16) & 255) / 255,
+                green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255,
+                alpha: 1
+            )
+        })
+    }
+}
