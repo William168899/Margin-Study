@@ -245,62 +245,40 @@ enum PreviewCapture {
     }
 
     static func readQuestion(in image: CGImage, bounds: CGRect, pointer: CGPoint) throws -> ImportedQuestionImage {
-        if let line = isolatedLine(in: image, bounds: bounds), line.contains(pointer),
-           let strip = try? cropImage(image, to: line, in: bounds),
-           let math = try? readTile(strip, bounds: line, pointer: pointer, arithmeticOnly: true) {
-            return math
+        let ink = QuestionImage.recognitionBounds(in: image)
+        if let ink, let line = isolatedLine(ink, bounds: bounds, image: image), line.contains(pointer),
+           let strip = try? cropImage(image, to: line, in: bounds) {
+            let printed = PrintedMath.read(strip)
+            if case .formula = printed {
+                return try QuestionImage.read(crop: strip, printed: printed)
+            }
+            if let math = try? readTile(strip, bounds: line, pointer: pointer, arithmeticOnly: true) { return math }
         }
         try Task.checkCancellation()
-        return try readTile(image, bounds: bounds, pointer: pointer, arithmeticOnly: false)
+        return try readTile(image, bounds: bounds, pointer: pointer, arithmeticOnly: false, ink: ink)
     }
 
-    private static func isolatedLine(in image: CGImage, bounds: CGRect) -> CGRect? {
-        guard bounds.height >= 350, bounds.width >= 420 else { return nil }
-        let width = 256, height = 192
-        var samples = [UInt8](repeating: 0, count: width * height)
-        return samples.withUnsafeMutableBytes { pixels in
-            guard let context = CGContext(data: pixels.baseAddress, width: width, height: height,
-                                          bitsPerComponent: 8, bytesPerRow: width,
-                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
-            else { return nil }
-            context.interpolationQuality = .medium
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            let background = Int(pixels[0])
-            var first = height, last = -1
-            for y in 0..<height {
-                let row = y * width
-                if (0..<width).contains(where: { abs(Int(pixels[row + $0]) - background) > 5 }) {
-                    first = min(first, y)
-                    last = y
-                    if last - first > 20 { return nil }
-                }
-            }
-            guard first > 1, last >= first, last < height - 2 else { return nil }
-            var left = width, right = -1
-            for y in first...last {
-                let row = y * width
-                for x in 0..<width where abs(Int(pixels[row + x]) - background) > 5 {
-                    left = min(left, x)
-                    right = max(right, x)
-                }
-            }
-            guard left > 1, right >= left, right < width - 2, right - left < width / 2 else { return nil }
-            let dx = bounds.width / CGFloat(width), dy = bounds.height / CGFloat(height)
-            let ink = CGRect(x: bounds.minX + CGFloat(left) * dx, y: bounds.maxY - CGFloat(last + 1) * dy,
-                             width: CGFloat(right + 1 - left) * dx, height: CGFloat(last + 1 - first) * dy)
-            return ink.insetBy(dx: -30, dy: -22).integral.intersection(bounds)
-        }
+    private static func isolatedLine(_ ink: CGRect, bounds: CGRect, image: CGImage) -> CGRect? {
+        let dx = bounds.width / CGFloat(image.width), dy = bounds.height / CGFloat(image.height)
+        let line = CGRect(x: bounds.minX + ink.minX * dx, y: bounds.maxY - ink.maxY * dy,
+                          width: ink.width * dx, height: ink.height * dy)
+        guard line.height < 72, line.width < bounds.width * 0.66,
+              bounds.insetBy(dx: 7, dy: 7).contains(line) else { return nil }
+        return line.insetBy(dx: -30, dy: -22).integral.intersection(bounds)
     }
 
     private static func readTile(_ image: CGImage, bounds: CGRect, pointer: CGPoint,
-                                 arithmeticOnly: Bool) throws -> ImportedQuestionImage {
+                                 arithmeticOnly: Bool, ink: CGRect? = nil) throws -> ImportedQuestionImage {
         guard hasVisibleContent(image) else { throw PreviewCaptureError.emptyCapture }
+        let pixels = CGSize(width: image.width, height: image.height)
+        let (analysis, area) = ink.flatMap { QuestionImage.trimmedForRecognition(image, ink: $0) }
+            ?? (image, CGRect(origin: .zero, size: pixels))
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.minimumTextHeight = 0.008
         request.automaticallyDetectsLanguage = !arithmeticOnly
         request.usesLanguageCorrection = false
-        let handler = VNImageRequestHandler(cgImage: image)
+        let handler = VNImageRequestHandler(cgImage: analysis)
         do {
             try handler.perform([request])
         } catch {
@@ -310,13 +288,17 @@ enum PreviewCapture {
         try Task.checkCancellation()
         let observations: [PreviewCaptureGeometry.Row] = (request.results ?? []).compactMap { observation in
             guard let candidate = observation.topCandidates(1).first else { return nil }
-            return PreviewCaptureGeometry.Row(text: candidate.string, box: observation.boundingBox,
-                                              confidence: candidate.confidence)
+            // Vision uses a bottom-left origin. Convert back to the original tile
+            // so pointing, option grouping and the actual crop keep their precision.
+            let b = observation.boundingBox
+            let box = CGRect(x: (area.minX + b.minX * area.width) / pixels.width,
+                             y: (pixels.height - area.maxY + b.minY * area.height) / pixels.height,
+                             width: b.width * area.width / pixels.width, height: b.height * area.height / pixels.height)
+            return PreviewCaptureGeometry.Row(text: candidate.string, box: box, confidence: candidate.confidence)
         }
         let rows = observations.filter(\.isReadable)
         let pointerY = (bounds.maxY - pointer.y) / bounds.height
         let pointerX = (pointer.x - bounds.minX) / bounds.width
-        let pixels = CGSize(width: image.width, height: image.height)
         let position = CGPoint(x: pointerX, y: pointerY)
         let arithmetic = PreviewCaptureGeometry.pointedArithmetic(rows: rows, pointer: position,
                                                                   tilePoints: bounds.size, pixels: pixels)

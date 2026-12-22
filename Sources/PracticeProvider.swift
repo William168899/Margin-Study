@@ -160,11 +160,14 @@ enum PracticeProvider {
         _ image: ImportedQuestionImage, configuration: PracticeProviderConfiguration
     ) async throws -> PracticeAnswer {
         try Task.checkCancellation()
-        let source = try jpegSource(image.jpeg)
+        if image.uncertainMath {
+            return .needsContext("A number or math symbol was hard to read. Zoom in and select just the expression, including any raised digits.", questionType: .numerical)
+        }
         if let arithmetic = try StudyTutor.capturedArithmeticSolution(to: image.text) {
             return PracticeAnswer(questionType: .numerical, answer: arithmetic.value, explanation: arithmetic.explanation,
                                   selectedOptions: [], status: .answered)
         }
+        let source = try jpegSource(image.jpeg)
 
         let choices = WorksheetChoices(text: image.text)
         if let problem = choices.problem {
@@ -359,8 +362,7 @@ enum PracticeProvider {
                 throw PracticeProviderError.quota
             default:
                 if envelope?.error?.type == "insufficient_quota" { throw PracticeProviderError.quota }
-                let seconds = retryAfter.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-                throw PracticeProviderError.rateLimit(retryAfter: seconds.flatMap { $0 > 0 ? $0 : nil })
+                throw PracticeProviderError.rateLimit(until: RetryWindow.deadline(retryAfter))
             }
         case 404: throw PracticeProviderError.modelUnavailable
         case 400:
@@ -561,7 +563,7 @@ private struct WorksheetChoices {
 
 private enum PracticeProviderError: LocalizedError {
     case missingAPIKey, invalidAPIKey, rejectedAPIKey, invalidModel, modelUnavailable, rejectedRequest, offline, timedOut
-    case rateLimit(retryAfter: Int?)
+    case rateLimit(until: Date?)
     case quota, creditBalance, organizationSpendLimit, projectSpendLimit, apiKeySpendLimit, organizationUsageLimit
     case providerUnavailable, unreadableImage, invalidResult, refusal
     case noQuestion, questionTooLong, outputLimit
@@ -578,14 +580,9 @@ private enum PracticeProviderError: LocalizedError {
         case .rejectedRequest: "OpenAI rejected this request. Check the selected model and try one complete question."
         case .offline: "Couldn’t connect to OpenAI. Check your internet connection."
         case .timedOut: "OpenAI took too long to respond. Try the question again."
-        case .rateLimit(let retryAfter):
-            if let retryAfter {
-                "OpenAI is rate limiting requests. Try again in \(retryAfter) \(retryAfter == 1 ? "second" : "seconds")."
-            } else {
-                "OpenAI is rate limiting requests. Wait a minute before trying again."
-            }
-        case .quota: "Your OpenAI API quota was reached. Check your API billing balance and limits."
-        case .creditBalance: "Your OpenAI API credit balance is exhausted. To use your subscription, choose ChatGPT plan in Settings."
+        case .rateLimit(let date): RetryWindow.message(service: "The OpenAI API", until: date)
+        case .quota: "The OpenAI API reached its quota. API usage is billed separately from ChatGPT. Check your provider in Settings."
+        case .creditBalance: "This API key has no credits left. ChatGPT Plus and the API are billed separately. To use your plan, choose ChatGPT plan in Settings → Answers."
         case .organizationSpendLimit: "Your OpenAI organization reached its spending limit. Check the API organization limits."
         case .projectSpendLimit: "Your OpenAI project reached its spending limit. Check the API project limits."
         case .apiKeySpendLimit: "This OpenAI API key reached its spending limit. Check the key’s API platform settings."

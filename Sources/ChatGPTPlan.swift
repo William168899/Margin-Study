@@ -40,6 +40,26 @@ final class ChatGPTPlan: ObservableObject {
     @Published private(set) var message: String?
     @Published private(set) var busy = false
     @Published private(set) var waitingForBrowser = false
+    // Only a confirmed plan limit pauses that account. Calculations happen
+    // before this client is used, so they remain available while paused.
+    @Published private var pausedAccounts = Set<String>()
+    var usagePaused: Bool { authorized && pausedAccounts.contains(selectedID) }
+    private var retryDates: [String: Date] = [:]
+    var onResume: (() -> Void)?
+
+    func resumeUsage() {
+        guard pausedAccounts.remove(selectedID) != nil else { return }
+        if message == ChatGPTError.usageLimit.localizedDescription { message = nil }
+        onResume?()
+    }
+
+    private func remember(_ error: ChatGPTError) {
+        if authorized {
+            if error == .usageLimit { pausedAccounts.insert(selectedID) }
+            if case .rateLimited(let until) = error { retryDates[selectedID] = until }
+        }
+        message = error.localizedDescription
+    }
     @Published var showWelcome = false
     private var restored = false
     private var browser: Task<ChatGPTSignIn.Grant, Error>?
@@ -122,13 +142,13 @@ final class ChatGPTPlan: ObservableObject {
         } catch is CancellationError {
             return
         } catch {
-            message = (error as? ChatGPTError ?? .connection).localizedDescription
+            remember(error as? ChatGPTError ?? .connection)
         }
     }
 
-    func load() async {
+    func load(refresh: Bool = false) async {
         await perform {
-            if authorized { try await fetchModels() }
+            if authorized && !usagePaused && (refresh || models.isEmpty) { try await fetchModels() }
         }
     }
 
@@ -137,7 +157,7 @@ final class ChatGPTPlan: ObservableObject {
             guard accounts.registrations.contains(where: { $0.clientID == clientID }) else { return }
             stopRequests()
             try save { $0.selectedID = clientID }
-            if authorized { try await fetchModels() }
+            if authorized && !usagePaused { try await fetchModels() }
         }
     }
 
@@ -210,6 +230,8 @@ final class ChatGPTPlan: ObservableObject {
             }
             account.grant = nil
             try update(account)
+            pausedAccounts.remove(account.clientID)
+            retryDates[account.clientID] = nil
             if !confirmed {
                 message = "Signed out on this Mac. To confirm disconnection, check Login connections in ChatGPT settings."
             }
@@ -242,6 +264,8 @@ final class ChatGPTPlan: ObservableObject {
     }
 
     private func fetchModels() async throws {
+        if usagePaused { throw ChatGPTError.usageLimit }
+        if let date = retryDates[selectedID], date > Date() { throw ChatGPTError.rateLimited(until: date) }
         let session = sessionID
         let options = try await service.models(token: access())
         try Task.checkCancellation()
@@ -251,6 +275,8 @@ final class ChatGPTPlan: ObservableObject {
 
     func complete(_ makeRequest: (String, String) throws -> URLRequest) async throws -> String {
         try restore()
+        if usagePaused { throw ChatGPTError.usageLimit }
+        if let until = retryDates[selectedID], until > Date() { throw ChatGPTError.rateLimited(until: until) }
         guard !busy else { throw ChatGPTError.unavailable }
         let session = sessionID
         do {
@@ -275,7 +301,7 @@ final class ChatGPTPlan: ObservableObject {
             return answer
         } catch let error as ChatGPTError {
             guard session == sessionID else { throw CancellationError() }
-            message = error.localizedDescription
+            remember(error)
             throw error
         } catch is URLError {
             try Task.checkCancellation()

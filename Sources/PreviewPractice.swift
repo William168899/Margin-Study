@@ -5,6 +5,13 @@ import Foundation
 
 @MainActor
 final class PreviewPractice: ObservableObject {
+    enum SettingsSection: String, CaseIterable {
+        case general = "General"
+        case answers = "Answers"
+        case privacy = "Privacy"
+    }
+
+    @Published var settingsSection: SettingsSection = .general
     enum Mode {
         case point
         case region
@@ -136,6 +143,7 @@ final class PreviewPractice: ObservableObject {
         if shouldSetUpChatGPT {
             shouldSetUpChatGPT = false
             provider = .chatGPT
+            settingsSection = .answers
             defaults.set(true, forKey: "practiceSetupSeen")
             return true
         }
@@ -145,7 +153,12 @@ final class PreviewPractice: ObservableObject {
     }
 
     func refreshPermission() {
-        hasPermission = CGPreflightScreenCaptureAccess()
+        let current = CGPreflightScreenCaptureAccess()
+        if current != hasPermission { hasPermission = current }
+        if current && permissionRequired {
+            permissionRequired = false
+            issue = nil
+        }
     }
 
     func requestPermission() {
@@ -171,12 +184,12 @@ final class PreviewPractice: ObservableObject {
     }
 
     private var supportedMenuSource: NSRunningApplication? {
-        guard let lastSource, PreviewCapture.supportsApplication(lastSource) else { return nil }
+        guard let lastSource, PreviewCapture.supportsApplication(lastSource), StudyLink.allowed else { return nil }
         return lastSource
     }
 
     private func routeShortcut(_ mode: Mode) {
-        guard let source = NSWorkspace.shared.frontmostApplication,
+        guard StudyLink.allowed, let source = NSWorkspace.shared.frontmostApplication,
               PreviewCapture.supportsApplication(source) else { return }
         let pointer = NSEvent.mouseLocation
         lastSource = source
@@ -239,10 +252,11 @@ final class PreviewPractice: ObservableObject {
                 }
 
                 try Task.checkCancellation()
+                guard StudyLink.allowed else { return }
                 stage = .answering
                 let answer = try await PracticeProvider.solve(image, configuration: configuration)
                 try Task.checkCancellation()
-                guard requestID == id else { return }
+                guard requestID == id, StudyLink.allowed else { return }
                 latest = Result(image: image, answer: answer)
                 revealResult = true
             } catch is CancellationError {

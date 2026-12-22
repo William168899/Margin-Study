@@ -21,6 +21,7 @@
 		A10000000000000000000011 /* MenuAnswer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* MenuAnswer.swift */; };
 		A10000000000000000000012 /* MathNotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000012 /* MathNotation.swift */; };
 		A10000000000000000000013 /* IslandLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* IslandLink.swift */; };
+		A10000000000000000000014 /* PrintedMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* PrintedMath.swift */; };
 		A10000000000000000000009 /* Tutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* Tutor.swift */; };
 /* End PBXBuildFile section */
 
@@ -40,6 +41,7 @@
 		A20000000000000000000011 /* MenuAnswer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuAnswer.swift; sourceTree = "<group>"; };
 		A20000000000000000000012 /* MathNotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MathNotation.swift; sourceTree = "<group>"; };
 		A20000000000000000000013 /* IslandLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IslandLink.swift; sourceTree = "<group>"; };
+		A20000000000000000000014 /* PrintedMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintedMath.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* Tutor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tutor.swift; sourceTree = "<group>"; };
 		A2000000000000000000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A2000000000000000000000B /* MakeIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MakeIcon.swift; sourceTree = "<group>"; };
@@ -74,6 +76,7 @@
 				A20000000000000000000011 /* MenuAnswer.swift */,
 				A20000000000000000000012 /* MathNotation.swift */,
 				A20000000000000000000013 /* IslandLink.swift */,
+				A20000000000000000000014 /* PrintedMath.swift */,
 				A20000000000000000000009 /* Tutor.swift */,
 			);
 			path = Sources;
@@ -167,6 +170,7 @@
 				A10000000000000000000011 /* MenuAnswer.swift in Sources */,
 				A10000000000000000000012 /* MathNotation.swift in Sources */,
 				A10000000000000000000013 /* IslandLink.swift in Sources */,
+				A10000000000000000000014 /* PrintedMath.swift in Sources */,
 				A10000000000000000000009 /* Tutor.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

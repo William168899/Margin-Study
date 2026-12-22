@@ -1,0 +1,7 @@
+Install Margin Study for your account
+
+This installer puts Margin Study in your home folder’s Applications folder. It requires an Apple silicon Mac with macOS 14 or later.
+
+Updating? Save any work you want to keep, click the Margin Study book in the menu bar and choose Quit before continuing.
+
+The sample and calculator work offline. You can choose a provider and enable screen reading later.

@@ -132,7 +132,7 @@ struct ChatGPTService {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ChatGPTError.connection }
         guard (200...299).contains(http.statusCode) else {
-            throw Self.failure(data, status: http.statusCode)
+            throw Self.failure(data, status: http.statusCode, retryAfter: http.value(forHTTPHeaderField: "Retry-After"))
         }
         return data
     }
@@ -144,7 +144,7 @@ struct ChatGPTService {
         guard (200...299).contains(http.statusCode) else {
             var data = Data()
             for try await byte in stream.prefix(65_536) { data.append(byte) }
-            throw Self.failure(data, status: http.statusCode)
+            throw Self.failure(data, status: http.statusCode, retryAfter: http.value(forHTTPHeaderField: "Retry-After"))
         }
         var events = AnswerStream()
         for try await line in stream.lines {
@@ -188,13 +188,14 @@ struct ChatGPTService {
         }
     }
 
-    static func failure(_ data: Data, status: Int) -> ChatGPTError {
+    static func failure(_ data: Data, status: Int, retryAfter: String? = nil) -> ChatGPTError {
         let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         let response = object?["response"] as? [String: Any] ?? object
         let failure = response?["error"] as? [String: Any] ?? response
-        let code = failure?["code"] as? String ?? response?["error"] as? String
+        let code = failure?["code"] as? String ?? response?["error"] as? String ?? failure?["type"] as? String
         switch code {
-        case "subscription_sharing_usage_limit_exceeded": return .usageLimit
+        case "subscription_sharing_usage_limit_exceeded", "usage_limit_exceeded", "insufficient_quota": return .usageLimit
+        case "rate_limit_exceeded", "rate_limit_error": return .rateLimited(until: RetryWindow.deadline(retryAfter))
         case "subscription_sharing_user_not_eligible", "subscription_sharing_route_not_supported": return .restricted
         case "subscription_sharing_unsupported_capability", "model_not_found": return .unsupported
         case "subscription_sharing_user_unavailable", "subscription_sharing_usage_unavailable": return .unavailable
@@ -205,6 +206,7 @@ struct ChatGPTService {
              "refresh_token_invalidated", "refresh_token_reused": return .token
         default:
             switch status {
+            case 429: return .rateLimited(until: RetryWindow.deadline(retryAfter))
             case 401: return .signIn
             case 403: return .restricted
             case 400, 404: return .unsupported

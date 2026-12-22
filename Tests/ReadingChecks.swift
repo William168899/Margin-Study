@@ -37,6 +37,7 @@ struct ReadingChecks {
         }
         print("Question, answer choices and both arithmetic examples passed.")
         try await checkSmallExpression(in: bounds)
+        try await checkPrintedMath(in: bounds)
         var pointTimes = [Double](), areaTimes = [Double](), mathTimes = [Double]()
         for _ in 0..<9 {
             let a = ProcessInfo.processInfo.systemUptime
@@ -60,6 +61,32 @@ struct ReadingChecks {
     }
 
     private enum Page { case worksheet, light, selected, dark }
+
+    private static func checkPrintedMath(in bounds: CGRect) async throws {
+        let offline = PracticeProviderConfiguration(kind: .chatGPT, model: "offline check")
+        let examples = [("√16 + 2² =", "8"), ("2³ + 5 =", "13"), ("23 + 5 =", "28"),
+                        ("2⁻³ =", "0.125"), ("√(3² + 4²) =", "5"), ("2^10 =", "1024"),
+                        ("1/3 + 1/6 =", "0.5"), ("2² × 4³ =", "256")]
+        for (question, value) in examples {
+            for style in [Page.worksheet, .light, .dark] {
+                let image = try draw([question], page: style)
+                let cursor = style == .worksheet ? CGPoint(x: 146, y: points.height - 68) : CGPoint(x: 171, y: 511)
+                let hover = try PreviewCapture.readQuestion(in: image, bounds: bounds, pointer: cursor)
+                let rect = CGRect(x: 220, y: style == .worksheet ? 62 : 630, width: 540, height: 145)
+                let area = try QuestionImage.read(crop: image.cropping(to: rect)!)
+                for (mode, crop) in [("Hover", hover), ("Area", area)] {
+                    let result = try await PracticeProvider.solve(crop, configuration: offline)
+                    guard result.status == .answered, result.answer == value else {
+                        throw CheckError("\(mode) \(style) read \(question) as \(crop.text), returned \(result.answer)")
+                    }
+                }
+            }
+        }
+        let ambiguous = ImportedQuestionImage(text: "23+5=", jpeg: Data(), uncertainMath: true)
+        let result = try await PracticeProvider.solve(ambiguous, configuration: offline)
+        guard result.status == .needsContext else { throw CheckError("Unclear expression was guessed") }
+        print("Roots, powers, ordinary digits and fractions passed in both modes on three backgrounds.")
+    }
 
     private static func checkSmallExpression(in bounds: CGRect) async throws {
         // No plan instance is attached. A failure to solve locally cannot send a request.

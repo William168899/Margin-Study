@@ -2,30 +2,26 @@
 
 Point at a practice question or draw a box around it. Margin Study reads the question, puts a short answer in the Mac menu bar and opens the explanation when you click. In the study window, you can ask for a hint before you see the answer.
 
+## [Download Margin Study for Mac ↓](https://github.com/William168899/Margin-Study/releases/latest/download/Margin-Study-Mac.pkg)
+
+**Apple silicon · macOS 14 or later** · [Release notes and checksum](https://github.com/William168899/Margin-Study/releases/latest)
+
+1. Download **Margin-Study-Mac.pkg** above. If you’re updating, quit Margin Study from its menu-bar icon first.
+2. Double-click the package and follow the installer. It installs one copy in your home folder’s Applications folder.
+3. Press **⌘ Space**, type **Margin Study** and press Return. Look for the book icon in the menu bar.
+4. Click the book → gear → **Try sample**. Click **C. Wind** in the menu bar for the explanation. The sample works offline without sign-in or screen access.
+
+**Mac security** · The installer is unsigned and the app is ad-hoc signed. Apple hasn’t notarized this release, so macOS may block it. [Read Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it.
+
+For automatic startup, turn on **Settings → General → Open at login**.
+
 <p align="center">
   <img src="docs/sample-panel.png" width="370" alt="Margin Study’s sample answer panel showing C. Wind, its explanation, copy buttons and the two capture shortcuts">
 </p>
 
-## Install and try a sample
-
-Use an Apple silicon Mac with macOS 14 or later and recent Apple Command Line Tools. Run `xcode-select --install` if you need the tools. Quit any running copy before updating.
-
-```sh
-git clone https://github.com/William168899/Margin-Study.git
-cd Margin-Study
-bash build.sh "$HOME/Applications"
-open "$HOME/Applications/Margin Study.app"
-```
-
-Open **Settings → Try it → Open Sample Question**. The sample asks which energy source is renewable. Click **C. Wind** in the menu bar to read the explanation. The built-in examples and simple arithmetic work locally without an account or screen access.
-
-Build into the local Applications folder as shown above. Cloud-synced build folders can add Finder metadata after signing and cause a later strict signature check to fail.
-
-To build in Xcode instead, open [Margin Study.xcodeproj](Margin%20Study.xcodeproj), select **Margin Study** and **My Mac**, then press **Command–R**. Use the installed copy in `~/Applications` for the optional NotchIsland connection.
-
 ## Practice with your own material
 
-You can type a question, import an image or choose **Explain Copied Question** in the menu panel. For practice in another app, choose **Settings → Allow Screen Recording**, then grant access to the installed app in **Privacy & Security**. Reopen Margin Study if macOS asks.
+You can type a question, import an image or choose **Explain Copied Question** in the menu panel. For practice in another app, choose **Settings → General → Allow**, then grant access to the installed app in **Privacy & Security**. Reopen Margin Study if macOS asks.
 
 | Shortcut | In another app | Inside Margin Study |
 | --- | --- | --- |
@@ -33,13 +29,13 @@ You can type a question, import an image or choose **Explain Copied Question** i
 | **Control–Option–R** | Drag around one question, including its choices, graph and labels. | Open the image picker. |
 | **Escape** | Cancel a selection. | |
 
-Click the menu-bar answer to see the steps. Expand **Captured area** to check the question and choices. If a label is missing or the explanation seems off, select a larger area and check the reasoning against your material. In **Settings → Practice shortcuts** you can add Shift to both shortcuts, disable them outside the app or open the panel automatically.
+Click the menu-bar answer to see the steps. Expand **Captured area** to check the question and choices. If a label is missing or the explanation seems off, select a larger area and check the reasoning against your material. In **Settings → General** you can add Shift to both shortcuts, disable them outside the app or open the panel automatically.
 
 Use the app for practice on material you’re allowed to capture. Protected windows and restricted exam browsers are excluded.
 
 ## Choose an answer provider
 
-Open **Settings → Answer provider**. The default is Apple Intelligence.
+Open **Settings → Answers**. The default is Apple Intelligence.
 
 | Option | Where the question goes | Setup |
 | --- | --- | --- |
@@ -58,17 +54,30 @@ If plan access is missing, choose **Allow Plan Usage**. **Manage usage** opens [
 
 ## Optional NotchIsland preview
 
-Install [NotchIsland](https://github.com/William168899/NotchIsland) with its `bash install.sh` script. Run both installed copies and try the sample with the pointer away from the notch. A short answer appears for 3.6 seconds, or 5 seconds for longer answers. Hover to pause, click to read the explanation, or use **×** to dismiss.
+Install [NotchIsland for Mac](https://github.com/William168899/NotchIsland/releases/latest). Run both installed copies and try the sample with the pointer away from the notch. A short answer appears for 3.6 seconds, or 5 seconds for longer answers. Hover to pause, click to read the explanation, or use **×** to dismiss.
 
 The mint book in NotchIsland opens the latest answer or hint. Uncheck **Show Answer Previews** in its capsule menu to turn off automatic previews. [IslandLink.swift](Sources/IslandLink.swift) shares the short answer through local XPC and supplies the explanation or status when you open the book. Screenshots, original questions, API keys and login tokens stay out of this connection.
 
 ## Privacy and removal
 
-The current draft and latest capture stay in memory. A new capture replaces the previous one. The trash button clears the result and keeps your draft. **Settings → Questions and privacy → Clear questions and answers** clears both. Quitting also clears the session. Copies you made can remain on your clipboard.
+The current draft and latest capture stay in memory. A new capture replaces the previous one. The trash button clears the result and keeps your draft. **Settings → Privacy → Clear questions and answers** clears both. Quitting also clears the session. Copies you made can remain on your clipboard.
 
 The app stores connections and API keys separately in macOS Keychain. Online requests use `store: false`. Provider-side records are subject to the provider’s policies. Keep personal information out of selected areas, especially when using an online provider.
 
 Before uninstalling, sign out in **Account**, remove any saved API key in Settings and turn off **Open at Login**. Quit Margin Study and move `~/Applications/Margin Study.app` to the Trash.
+
+## Build from source
+
+Only developers need the Apple command line tools. Quit Margin Study before building into your Applications folder.
+
+```sh
+git clone https://github.com/William168899/Margin-Study.git
+cd Margin-Study
+bash build.sh "$HOME/Applications"
+open "$HOME/Applications/Margin Study.app"
+```
+
+To package a release, run `bash packaging/build.sh` from the checkout. The script builds and checks the application, verifies the extracted payload, then writes the package and its SHA-256 checksum under `Release/`.
 
 ## Run the checks
 

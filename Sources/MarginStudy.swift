@@ -3,98 +3,191 @@ import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
+// A menu-bar agent owns the session and shortcuts. Both windows are optional
+// and opening or closing them never creates a second status item.
 @main
-struct MarginStudyApp: App {
-    @Environment(\.openWindow) private var openWindow
-    @StateObject private var session = StudySession()
-    @StateObject private var menuBar = StudyMenuBar()
-    @StateObject private var practice = PreviewPractice()
-    @StateObject private var loginItem = LoginItem()
+@MainActor
+final class MarginStudyApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let session = StudySession()
+    private let menuBar = StudyMenuBar()
+    private let practice = PreviewPractice()
+    private let loginItem = LoginItem()
+    private var studyWindow: NSWindow?
+    private var settingsWindow: NSWindow?
+    private var providerChange: AnyCancellable?
+    private var keyChange: AnyCancellable?
 
-    var body: some Scene {
-        Window("Margin Study", id: "study") {
-            StudyWindow(session: session, practice: practice)
-                .onAppear {
-                    menuBar.configure(session: session, practice: practice,
-                                      openStudyWindow: openStudyWindow, openSettings: openSettings)
-                    session.onAsk = { [weak practice = practice] in practice?.showEditorAnswer() }
-                    practice.startShortcuts(openFallback: { [weak session = session, openWindow] mode in
-                        guard let session else { return }
-                        NSApp.activate()
-                        openWindow(id: "study")
-                        switch mode {
-                        case .point:
-                            session.reviewCopiedQuestion()
-                        case .region:
-                            DispatchQueue.main.async { session.showingImporter = true }
-                        }
-                    }, revealAnswer: { [weak menuBar = menuBar] in
-                        menuBar?.show(focus: false)
-                    })
-                    if practice.openSetupOnFirstLaunch() {
-                        DispatchQueue.main.async(execute: openSettings)
-                    }
-                }
-                .task {
-                    guard await loginItem.applyLaunchRequest() else { return }
-                    practice.refreshPermission()
-                    let startup = loginItem.isEnabled ? "enabled" : loginItem.message ?? "disabled"
-                    let capture = practice.hasPermission ? "allowed" : "permission needed"
-                    let status = "Open at Login: \(startup)\nScreen Recording: \(capture)\n"
-                    FileHandle.standardOutput.write(Data(status.utf8))
-                    if !loginItem.isEnabled || !practice.hasPermission { openSettings() }
-                }
-        }
-        .defaultSize(width: 930, height: 590)
-        .commands {
-            CommandMenu("Practice") {
-                Button("Explain in Menu Bar") {
-                    guard NSApp.isActive, NSApp.mainWindow?.isVisible == true else { return }
-                    session.ask(.explain, configuration: practice.configuration)
-                    if practice.opensAnswerPanel { menuBar.show() }
-                }
-                .keyboardShortcut("c", modifiers: shortcutModifiers)
-                .disabled(!session.canAsk(configuration: practice.configuration) || session.showingImporter)
-                Button("Import Image…") {
-                    openStudyWindow()
-                    DispatchQueue.main.async { session.showingImporter = true }
-                }
-                .keyboardShortcut("r", modifiers: shortcutModifiers)
-                .disabled(session.showingImporter)
-                Button("Show Menu Bar Panel") { menuBar.show() }
+    static func main() {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.accessory)
+        // Finder normally reopens an existing app. A second launch from a
+        // different build path must not take over the shortcuts or login item.
+        if let id = Bundle.main.bundleIdentifier {
+            let current = NSRunningApplication.current
+            let older = NSRunningApplication.runningApplications(withBundleIdentifier: id).contains { other in
+                guard other.processIdentifier != current.processIdentifier, !other.isTerminated else { return false }
+                let a = other.launchDate ?? .distantPast
+                let b = current.launchDate ?? .distantPast
+                return a == b ? other.processIdentifier < current.processIdentifier : a < b
             }
-            CommandGroup(after: .appInfo) {
-                Button("Settings…", action: openSettings)
-                    .keyboardShortcut(",", modifiers: .command)
-            }
+            if older { return }
         }
-
-        Window("Margin Study Settings", id: "practiceSettings") {
-            PracticeSettings(practice: practice, loginItem: loginItem, clearSession: {
-                practice.clear()
-                session.clear()
-            }) {
-                session.use(StudyExample.examples[1])
-                session.ask(.explain, configuration: practice.configuration)
-                openStudyWindow()
-            }
-            .onChange(of: practice.provider) { session.providerChanged() }
-        }
-        .defaultSize(width: 550, height: 640)
+        let delegate = MarginStudyApp()
+        application.delegate = delegate
+        withExtendedLifetime(delegate) { application.run() }
     }
 
-    private var shortcutModifiers: EventModifiers {
-        practice.useAlternateShortcuts ? [.control, .option, .shift] : [.control, .option]
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installCommands()
+        menuBar.configure(session: session, practice: practice,
+                          openStudyWindow: { [weak self] in self?.openStudyWindow() },
+                          openSettings: { [weak self] in self?.openSettings() })
+        session.onAsk = { [weak practice] in practice?.showEditorAnswer() }
+        practice.plan.onResume = { [weak practice, weak session] in
+            if practice?.planIssue == .usageLimit { practice?.clear() }
+            if session?.planIssue == .usageLimit { session?.invalidateReply() }
+        }
+        providerChange = practice.$provider.dropFirst().removeDuplicates()
+            .sink { [weak session] _ in session?.providerChanged() }
+        practice.startShortcuts(openFallback: { [weak self] mode in
+            guard let self else { return }
+            openStudyWindow()
+            switch mode {
+            case .point: session.reviewCopiedQuestion()
+            case .region: DispatchQueue.main.async { [weak session = self.session] in session?.showingImporter = true }
+            }
+        }, revealAnswer: { [weak menuBar] in menuBar?.show(focus: false) })
+
+        if practice.openSetupOnFirstLaunch() {
+            openSettings()
+        } else if CommandLine.arguments.contains("--show-study-window") {
+            openStudyWindow()
+        }
+        Task {
+            guard await loginItem.applyLaunchRequest() else { return }
+            practice.refreshPermission()
+            let startup = loginItem.isEnabled ? "enabled" : loginItem.message ?? "disabled"
+            let capture = practice.hasPermission ? "allowed" : "permission needed"
+            let shortcuts = practice.hotkeyIssue ?? (practice.globalShortcutsEnabled ? "enabled" : "disabled")
+            let status = "Open at Login: \(startup)\nScreen Recording: \(capture)\nShortcuts: \(shortcuts)\n"
+            FileHandle.standardOutput.write(Data(status.utf8))
+        }
     }
 
-    private func openStudyWindow() {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openStudyWindow()
+        return false
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        practice.refreshPermission()
+        loginItem.refresh()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if window === settingsWindow { settingsWindow = nil }
+        if window === studyWindow { studyWindow = nil }
+    }
+
+    private func makeWindow<Content: View>(_ title: String, size: NSSize, content: Content) -> NSWindow {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: content))
+        window.title = title
+        window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.delegate = self
+        window.setContentSize(size)
+        window.center()
+        window.setFrameAutosaveName(title)
+        return window
+    }
+
+    private func show(_ window: NSWindow?) {
+        guard let window else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate()
-        openWindow(id: "study")
+        window.makeKeyAndOrderFront(nil)
     }
 
-    private func openSettings() {
-        NSApp.activate()
-        openWindow(id: "practiceSettings")
+    @objc private func openStudyWindow() {
+        if studyWindow == nil {
+            let content = StudyWindow(session: session, practice: practice, openSettings: { [weak self] in
+                self?.openSettings()
+            })
+            studyWindow = makeWindow("Margin Study", size: .init(width: 930, height: 590), content: content)
+        }
+        show(studyWindow)
+    }
+
+    @objc private func openSettings() {
+        if settingsWindow == nil {
+            let content = PracticeSettings(practice: practice, loginItem: loginItem, clearSession: { [weak self] in
+                self?.practice.clear()
+                self?.session.clear()
+            }, trySample: { [weak self] in self?.trySample() })
+            let height = min(660, (NSScreen.main?.visibleFrame.height ?? 720) - 60)
+            settingsWindow = makeWindow("Margin Study Settings", size: .init(width: 550, height: height), content: content)
+        }
+        show(settingsWindow)
+    }
+
+    private func trySample() {
+        if session.hasQuestion || session.image != nil || session.activity != nil {
+            let alert = NSAlert()
+            alert.messageText = "Replace the editor question with a sample?"
+            alert.informativeText = "This clears the current draft, attached image and reply."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Use Sample")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
+        session.use(StudyExample.examples[1])
+        session.ask(.explain, configuration: practice.configuration)
+        openStudyWindow()
+    }
+
+    private func installCommands() {
+        // Keep standard text editing shortcuts available in accessory windows.
+        let menu = NSMenu()
+        let app = NSMenu(title: "Margin Study")
+        menu.addItem(withTitle: "Margin Study", action: nil, keyEquivalent: "").submenu = app
+        app.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        app.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit Margin Study", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let edit = NSMenu(title: "Edit")
+        menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+        for (title, action, key) in [("Undo", "undo:", "z"), ("Redo", "redo:", "Z"),
+                                     ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
+                                     ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
+            edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
+        }
+        let actions = NSMenu(title: "Practice")
+        menu.addItem(withTitle: "Practice", action: nil, keyEquivalent: "").submenu = actions
+        let ask = actions.addItem(withTitle: "Explain in Menu Bar", action: #selector(explain), keyEquivalent: "c")
+        let image = actions.addItem(withTitle: "Import Image…", action: #selector(importPicture), keyEquivalent: "r")
+        ask.target = self
+        image.target = self
+        keyChange = practice.$useAlternateShortcuts.sink { alternate in
+            let modifiers: NSEvent.ModifierFlags = alternate ? [.control, .option, .shift] : [.control, .option]
+            ask.keyEquivalentModifierMask = modifiers
+            image.keyEquivalentModifierMask = modifiers
+        }
+        NSApp.mainMenu = menu
+    }
+
+    @objc private func explain() {
+        guard let studyWindow, studyWindow.isKeyWindow, !session.showingImporter,
+              session.canAsk(configuration: practice.configuration) else { return }
+        session.ask(.explain, configuration: practice.configuration)
+        if practice.opensAnswerPanel { menuBar.show() }
+    }
+
+    @objc private func importPicture() {
+        guard let studyWindow, studyWindow.isKeyWindow, !session.showingImporter else { return }
+        session.showingImporter = true
     }
 }
 
@@ -161,6 +254,7 @@ private final class StudyMenuBar: NSObject, ObservableObject {
 
     func show(focus: Bool = true) {
         guard !popover.isShown, let button = statusItem?.button, button.window != nil else { return }
+        practice?.refreshPermission()
         practice?.rememberForegroundApp()
         if let session, let practice { updateIcon(session: session, practice: practice) }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -384,9 +478,12 @@ private final class StudySession: ObservableObject {
             let imported = try await read()
             try Task.checkCancellation()
             self.image = imported
-            self.includeImage = imported.text.isEmpty
+            self.includeImage = !imported.uncertainMath && imported.text.isEmpty
             self.example = nil
-            self.question = imported.text
+            self.question = imported.uncertainMath ? "" : imported.text
+            if imported.uncertainMath {
+                self.issue = "A math symbol was unclear. Zoom in and select just the expression, or type it here."
+            }
         }
     }
 
@@ -489,13 +586,15 @@ private struct StudyWindow: View {
     @ObservedObject var session: StudySession
     @ObservedObject var practice: PreviewPractice
 
+    let openSettings: () -> Void
+
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             header
 
             HStack(spacing: 16) {
                 questionPanel
-                StudyNotes(session: session)
+                StudyNotes(session: session, practice: practice, openSettings: openSettings)
             }
         }
         .padding(24)
@@ -508,7 +607,7 @@ private struct StudyWindow: View {
             case .failure(let error): session.showImportError(error)
             }
         }
-        .onDisappear { session.cancel() }
+
     }
 
     private var header: some View {
@@ -679,8 +778,9 @@ private struct StudyWindow: View {
 }
 
 private struct StudyNotes: View {
-    @Environment(\.openWindow) private var openWindow
     @ObservedObject var session: StudySession
+    @ObservedObject var practice: PreviewPractice
+    let openSettings: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
@@ -716,9 +816,17 @@ private struct StudyNotes: View {
             }
         } else if let issue = session.issue {
             VStack(spacing: 12) {
-                noteMessage("Couldn’t complete that", detail: issue, symbol: "exclamationmark.circle")
+                noteMessage(session.planIssue?.heading ?? "Couldn’t complete that", detail: issue, symbol: "exclamationmark.circle")
                 if let error = session.planIssue {
-                    PlanRecovery(error: error) { openWindow(id: "practiceSettings") }
+                    PlanRecovery(error: error, plan: practice.plan) {
+                        practice.settingsSection = .answers
+                        openSettings()
+                    }
+                } else if practice.provider == .openAI {
+                    Button("Answer settings…") {
+                        practice.settingsSection = .answers
+                        openSettings()
+                    }
                 }
             }
         } else if let reply = session.reply {

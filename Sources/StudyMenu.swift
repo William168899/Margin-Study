@@ -18,7 +18,24 @@ struct StudyMenu: View {
         VStack(spacing: 0) {
             header
             if case .idle = state {
-                EmptyView()
+                if !practice.hasPermission && practice.globalShortcutsEnabled {
+                    Button {
+                        practice.settingsSection = .general
+                        openSettings()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "viewfinder")
+                            Text("Set up screen reading").fontWeight(.medium)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }
+                        .foregroundStyle(StudyColor.accent)
+                        .padding(.horizontal, 12).padding(.vertical, 9)
+                        .background(StudyColor.iconWell, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 13).padding(.bottom, 7)
+                }
             } else {
                 result
                     .background(StudyColor.paper, in: RoundedRectangle(cornerRadius: 14))
@@ -82,15 +99,21 @@ struct StudyMenu: View {
             .padding(14)
         case .failure(let message, let permission, let plan):
             VStack(alignment: .leading, spacing: 10) {
-                PanelHeading(label: permission ? "Screen Recording" : "Needs attention",
+                PanelHeading(label: permission ? "Screen Recording" : (plan?.heading ?? "Needs attention"),
                              symbol: "exclamationmark.circle", isWarning: true, clear: clear)
                 Text(message).fixedSize(horizontal: false, vertical: true).lineSpacing(2)
                 if permission {
                     Button("Allow Screen Recording…") { practice.requestPermission() }
                 } else if let plan {
-                    PlanRecovery(error: plan, openSettings: openSettings)
+                    PlanRecovery(error: plan, plan: practice.plan) {
+                        practice.settingsSection = .answers
+                        openSettings()
+                    }
                 } else {
-                    Button("Open settings", action: openSettings)
+                    Button("Open settings") {
+                        practice.settingsSection = practice.provider == .openAI ? .answers : .general
+                        openSettings()
+                    }
                 }
             }
             .padding(14)

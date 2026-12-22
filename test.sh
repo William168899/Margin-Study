@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/margin-study-tests.XXXXXXXX")"
 trap 'rm -rf -- "$scratch"' EXIT
 
-common=(Sources/QuestionImage.swift Sources/Tutor.swift Sources/PracticeProvider.swift Sources/ChatGPT*.swift)
+common=(Sources/PrintedMath.swift Sources/QuestionImage.swift Sources/Tutor.swift Sources/PracticeProvider.swift Sources/ChatGPT*.swift)
 run_check() {
     local name="$1"
     shift

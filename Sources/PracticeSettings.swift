@@ -10,6 +10,112 @@ struct PracticeSettings: View {
     @ViewState private var confirmingClear = false
 
     var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "book.closed.fill").font(.system(size: 19))
+                    .foregroundStyle(.white).frame(width: 39, height: 39)
+                    .background(StudyColor.brand, in: RoundedRectangle(cornerRadius: 11))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Margin Study").font(.system(size: 20, weight: .semibold, design: .serif))
+                    Text("Runs in the menu bar").font(.callout).foregroundStyle(StudyColor.muted)
+                }
+                Spacer()
+                Button(action: trySample) {
+                    Label("Try sample", systemImage: "play.fill")
+                }
+                .help("Open a sample question and answer that work offline.")
+            }
+            .padding(.horizontal, 22).padding(.vertical, 17)
+            Picker("Settings", selection: $practice.settingsSection) {
+                ForEach(PreviewPractice.SettingsSection.allCases, id: \.self) { tab in
+                    Text(tab.rawValue).tag(tab)
+                }
+            }
+            .labelsHidden().pickerStyle(.segmented)
+            .padding(.horizontal, 21).padding(.bottom, 12)
+
+            Divider()
+            Group {
+                switch practice.settingsSection {
+                case .general: general
+                case .answers: answers
+                case .privacy: privacy
+                }
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .tint(StudyColor.accent)
+        .background(StudyColor.desk)
+        .frame(minWidth: 480, idealWidth: 550, minHeight: 430, idealHeight: 570)
+        .onAppear {
+            loginItem.refresh()
+            practice.refreshPermission()
+        }
+    }
+
+    private var general: some View {
+        Form {
+            Section("Screen reading") {
+                HStack {
+                    Label(practice.hasPermission ? "Screen Recording allowed" : "Screen Recording needed",
+                          systemImage: practice.hasPermission ? "checkmark.circle.fill" : "viewfinder")
+                        .foregroundStyle(practice.hasPermission ? StudyColor.accent : StudyColor.warning)
+                    Spacer()
+                    if practice.hasPermission {
+                        Button("Manage…") { practice.openPermissionSettings() }
+                    } else {
+                        Button("Allow…") { practice.requestPermission() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+                Text("Reads the active window only when you ask. Some apps block capture.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Shortcuts") {
+                Toggle("Enable shortcuts in other apps", isOn: $practice.globalShortcutsEnabled)
+                shortcut("Point at a question", keys: practice.pointShortcut)
+                shortcut("Select an area", keys: practice.regionShortcut)
+                Toggle("Include Shift in both shortcuts", isOn: $practice.useAlternateShortcuts)
+                if let issue = practice.hotkeyIssue {
+                    Text(issue).foregroundStyle(StudyColor.warning)
+                }
+            }
+            Section("Menu bar") {
+                Toggle("Open at login", isOn: Binding(
+                    get: { loginItem.isEnabled },
+                    set: { enabled in Task { await loginItem.setEnabled(enabled) } }
+                ))
+                .disabled(loginItem.isUpdating || loginItem.needsApproval)
+                if let message = loginItem.message {
+                    Text(message).foregroundStyle(.secondary)
+                    Button("Open Login Items…") { loginItem.openSettings() }
+                }
+                Toggle("Open answer panel automatically", isOn: $practice.opensAnswerPanel)
+                Text("Click the answer in the menu bar to see the explanation.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func shortcut(_ title: String, keys: String) -> some View {
+        LabeledContent(title) {
+            HStack(spacing: 4) {
+                ForEach(Array(keys), id: \.self) { key in
+                    Text(String(key)).font(.system(size: 12, weight: .medium, design: .rounded))
+                        .frame(width: 23, height: 21)
+                        .background(StudyColor.iconWell, in: RoundedRectangle(cornerRadius: 5))
+                }
+            }
+            .foregroundStyle(StudyColor.ink)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(keys)
+        }
+    }
+
+    private var answers: some View {
         Form {
             Section("Answer provider") {
                 Picker("Provider", selection: $practice.provider) {
@@ -22,7 +128,7 @@ struct PracticeSettings: View {
                     ChatGPTSettings(plan: practice.plan)
                 case .apple:
                     LabeledContent("Model", value: "Apple Intelligence on-device")
-                    Text("Questions stay on this Mac. Graph and diagram analysis needs a vision-capable Apple Intelligence model on macOS 27 or later.")
+                    Text("Questions stay on this Mac. Images need a compatible vision model on macOS 27 or later.")
                     if let reason = StudyTutor.aiUnavailableReason {
                         Text(reason).foregroundStyle(.secondary)
                     }
@@ -30,7 +136,7 @@ struct PracticeSettings: View {
                     TextField("Model", text: $practice.model)
                         .onAppear { credentials.checkSavedKey() }
                     if practice.model != PracticeProviderConfiguration.defaultModel {
-                        Button("Use GPT-6.2 Astra") { practice.model = PracticeProviderConfiguration.defaultModel }
+                        Button("Use default model") { practice.model = PracticeProviderConfiguration.defaultModel }
                     }
                     SecureField("OpenAI API key", text: $credentials.key)
                     HStack {
@@ -42,52 +148,28 @@ struct PracticeSettings: View {
                             Text("Stored in Keychain").foregroundStyle(.secondary)
                         }
                     }
-                    Text("When you ask, this provider sends the question text and any included image to OpenAI. It uses a separately billed API key.")
+                    Text("API usage is billed separately. Choose ChatGPT plan above to use your ChatGPT allowance.")
                     if let status = credentials.status {
                         Text(status).foregroundStyle(.secondary)
                     }
                 }
                 if practice.provider != .apple {
                     Toggle("Faster answers", isOn: $practice.quickAnswers)
-                    Text("Uses shorter explanations and lower reasoning effort on supported models. Turn this off for complex questions.")
+                    Text("Uses shorter explanations on supported models. Turn this off for more detail.")
                         .foregroundStyle(.secondary)
                 }
             }
-
-            Section("Startup") {
-                Toggle("Open at Login", isOn: Binding(
-                    get: { loginItem.isEnabled },
-                    set: { enabled in Task { await loginItem.setEnabled(enabled) } }
-                ))
-                .disabled(loginItem.isUpdating || loginItem.needsApproval)
-                if let message = loginItem.message {
-                    Text(message).foregroundStyle(.secondary)
-                    Button("Open Login Items…") { loginItem.openSettings() }
-                }
+            Section {
+                Label("Local math", systemImage: "function")
+                    .fontWeight(.medium)
+                Text("Arithmetic, roots and powers like √144 + 2³ run on this Mac before any provider is contacted. They work offline and use no credits.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
+        }
+    }
 
-            Section("Screen Recording") {
-                Text("When you ask, Margin Study reads the active app’s window if it allows capture.")
-                if practice.hasPermission {
-                    Label("Screen Recording allowed", systemImage: "checkmark.circle")
-                } else {
-                    Button("Allow Screen Recording…") { practice.requestPermission() }
-                }
-                Button("Open Screen Recording Settings") { practice.openPermissionSettings() }
-            }
-
-            Section("Practice shortcuts") {
-                Toggle("Enable shortcuts in other apps", isOn: $practice.globalShortcutsEnabled)
-                LabeledContent("Point and ask", value: practice.pointShortcut)
-                LabeledContent("Select an area", value: practice.regionShortcut)
-                Toggle("Include Shift in both shortcuts", isOn: $practice.useAlternateShortcuts)
-                Toggle("Open answer panel automatically", isOn: $practice.opensAnswerPanel)
-                Text("Click the answer in the menu bar to see the explanation. Click a warning icon to see what needs attention.")
-                if let issue = practice.hotkeyIssue {
-                    Text(issue).foregroundStyle(.secondary)
-                }
-            }
-
+    private var privacy: some View {
+        Form {
             Section("Questions and privacy") {
                 Text("There’s no saved question history. The latest capture and the editor’s current question and reply stay in memory until replaced, cleared or you quit.")
                 Text("ChatGPT plan and OpenAI API send questions and included images to OpenAI. Apple Intelligence and simple calculations run on this Mac.")
@@ -99,34 +181,27 @@ struct PracticeSettings: View {
                         Text("This clears the current editor and latest capture, including their answers, on this Mac. Clipboard contents and provider records are unchanged.")
                     }
             }
-
-            Section("Try it") {
-                Button("Open Sample Question", action: trySample)
-                Text("The sample works without Screen Recording, Apple Intelligence, or an API key.")
+            Section("NotchIsland") {
+                Text("If previews are enabled, NotchIsland receives the short answer on this Mac. Opening the book requests the explanation. The image and original question stay out of the island.")
+                    .foregroundStyle(.secondary)
             }
-        }
-        .formStyle(.grouped)
-        .frame(minWidth: 510, idealWidth: 550, minHeight: 450, idealHeight: 640)
-        .onAppear {
-            loginItem.refresh()
-            practice.refreshPermission()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            loginItem.refresh()
-            practice.refreshPermission()
         }
     }
 }
 
 struct PlanRecovery: View {
     let error: ChatGPTError
+    @ObservedObject var plan: ChatGPTPlan
     let openSettings: () -> Void
 
     var body: some View {
         HStack {
             if error == .usageLimit {
-                Button("Manage usage") { NSWorkspace.shared.open(ChatGPTPlan.usageURL) }
+                Link("Check usage", destination: ChatGPTPlan.usageURL)
+                if plan.usagePaused {
+                    Button("Resume") { plan.resumeUsage() }
                     .buttonStyle(.borderedProminent)
+                }
             }
             Button("Settings…", action: openSettings)
         }
@@ -161,7 +236,15 @@ private struct ChatGPTSettings: View {
                     }
                     .disabled(plan.busy)
                 }
-                Label("Using ChatGPT plan", systemImage: "checkmark.circle")
+                if plan.usagePaused {
+                    Label("Plan requests paused", systemImage: "pause.circle.fill")
+                        .foregroundStyle(StudyColor.warning)
+                    Text("When access returns, choose Resume and ask again. Local math is still available.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Label("Connected to ChatGPT", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(StudyColor.accent)
+                }
             } else {
                 Text("Sign in and approve plan usage to use your included allowance. No API key needed.")
             }
@@ -181,8 +264,11 @@ private struct ChatGPTSettings: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(plan.busy)
+                    } else if plan.usagePaused {
+                        Button("Resume") { plan.resumeUsage() }
+                            .buttonStyle(.borderedProminent)
                     } else {
-                        Button("Refresh Models") { Task { await plan.load() } }
+                        Button("Refresh Models") { Task { await plan.load(refresh: true) } }
                             .disabled(plan.busy)
                     }
                     if !plan.choices.isEmpty {
@@ -201,10 +287,10 @@ private struct ChatGPTSettings: View {
                     Link("Manage usage", destination: ChatGPTPlan.usageURL)
                 }
             }
-            if let message = plan.message {
+            if let message = plan.message, !plan.usagePaused {
                 Text(message).foregroundStyle(.secondary)
             }
-            Text("When you ask, Margin Study sends the question and any included image to ChatGPT. To stay within your allowance, keep credit use off in ChatGPT Settings → Usage.")
+            Text("ChatGPT receives your question and any included image. You can check your allowance in Usage.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }

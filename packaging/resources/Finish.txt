@@ -1,0 +1,7 @@
+Open Margin Study
+
+Press Command–Space, type Margin Study and press Return. Look for the book in the menu bar.
+
+Click the book, then the gear and Try sample. Click the answer in the menu bar to read the explanation.
+
+To start automatically when you sign in, turn on Open at login under General.

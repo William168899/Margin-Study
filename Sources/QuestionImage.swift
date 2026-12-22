@@ -8,10 +8,12 @@ import Vision
 struct ImportedQuestionImage: Sendable {
     let text: String
     let jpeg: Data
+    var uncertainMath = false
 }
 
 enum QuestionImage {
     static let recognitionPreparation = Task.detached(priority: .utility) { () -> Void in
+        PrintedMath.prepare()
         guard let context = CGContext(data: nil, width: 240, height: 80, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return }
@@ -74,11 +76,62 @@ enum QuestionImage {
         return try read(crop: image)
     }
 
-    nonisolated static func read(crop image: CGImage, recognizedText: String? = nil) throws -> ImportedQuestionImage {
-        let text = try recognizedText ?? recognizeText(in: image)
+    nonisolated static func read(crop image: CGImage, recognizedText: String? = nil,
+                                 printed: PrintedMath.Reading? = nil) throws -> ImportedQuestionImage {
         try Task.checkCancellation()
+        let analysis = recognizedText == nil && printed == nil
+            ? recognitionBounds(in: image).flatMap { trimmedForRecognition(image, ink: $0)?.0 } ?? image
+            : image
+        let checkLine = recognizedText?.contains(where: \.isNewline) != true
+        let reading = printed ?? (checkLine ? PrintedMath.read(analysis) : .other)
+        let text: String
+        if case .formula(let math) = reading { text = math }
+        else { text = try recognizedText ?? recognizeText(in: analysis) }
+        try Task.checkCancellation()
+        let ambiguous = reading == .uncertain && !text.contains(where: \.isLetter) &&
+            (try? StudyTutor.capturedArithmeticSolution(to: text)) != nil
         let jpeg = try makeAttachment(from: image)
-        return ImportedQuestionImage(text: text, jpeg: jpeg)
+        return ImportedQuestionImage(text: text, jpeg: jpeg, uncertainMath: ambiguous)
+    }
+
+    // Trim generous blank margins for OCR only. Keep the original pixels for
+    // the crop in the answer, diagrams, and any provider that needs the image.
+    nonisolated static func recognitionBounds(in image: CGImage) -> CGRect? {
+        guard image.width >= 560, image.height >= 240 else { return nil }
+        let w = 256, h = 192
+        var samples = [UInt8](repeating: 0, count: w * h)
+        return samples.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: w, height: h,
+                                          bitsPerComponent: 8, bytesPerRow: w,
+                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            else { return nil }
+            context.interpolationQuality = .medium
+            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            let pixels = buffer.bindMemory(to: UInt8.self)
+            let background = Int(pixels[0])
+            var left = w, right = -1, first = h, last = -1
+            for y in 0..<h {
+                for x in 0..<w where abs(Int(pixels[y * w + x]) - background) > 3 {
+                    left = min(left, x)
+                    right = max(right, x)
+                    first = min(first, y)
+                    last = max(last, y)
+                }
+            }
+            guard right >= left, last >= first else { return nil }
+            let dx = CGFloat(image.width) / CGFloat(w), dy = CGFloat(image.height) / CGFloat(h)
+            return CGRect(x: CGFloat(left) * dx, y: CGFloat(first) * dy,
+                          width: CGFloat(right - left + 1) * dx, height: CGFloat(last - first + 1) * dy).integral
+        }
+    }
+
+    nonisolated static func trimmedForRecognition(_ image: CGImage, ink: CGRect) -> (CGImage, CGRect)? {
+        let full = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let rect = ink.insetBy(dx: -max(48, full.width * 0.035), dy: -max(40, full.height * 0.035))
+            .integral.intersection(full)
+        guard rect.width * rect.height < full.width * full.height * 0.68,
+              let cropped = image.cropping(to: rect) else { return nil }
+        return (cropped, rect)
     }
 
     private nonisolated static func recognizeText(in image: CGImage) throws -> String {

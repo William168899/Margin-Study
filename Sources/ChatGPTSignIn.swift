@@ -3,9 +3,20 @@ import CryptoKit
 import Network
 import Security
 
-enum ChatGPTError: LocalizedError {
+enum ChatGPTError: LocalizedError, Equatable {
     case signIn, denied, planPermission, browser, invalidIdentity, token, storage, connection
     case noModels, unsupported, restricted, usageLimit, unavailable, incomplete
+    case rateLimited(until: Date?)
+
+    var heading: String {
+        switch self {
+        case .usageLimit: "ChatGPT plan limit"
+        case .rateLimited: "Requests are too close together"
+        case .signIn, .token, .planPermission, .denied: "Connect ChatGPT"
+        case .connection: "Connection interrupted"
+        default: "Check ChatGPT"
+        }
+    }
 
     var errorDescription: String? {
         switch self {
@@ -20,10 +31,36 @@ enum ChatGPTError: LocalizedError {
         case .noModels: "ChatGPT didn’t return any available models. Refresh models in Settings."
         case .unsupported: "This request isn’t supported by the selected model. Try another ChatGPT model in Settings."
         case .restricted: "Plan access is unavailable for this account or workspace. Check the account in Settings."
-        case .usageLimit: "ChatGPT reached a usage limit. Check Manage usage for your app limit and reset time."
+        case .usageLimit: "ChatGPT paused requests for this app. Check your usage, then choose Resume when access returns. Local math still works."
+        case .rateLimited(let date): RetryWindow.message(service: "ChatGPT", until: date)
         case .unavailable: "ChatGPT plan usage is temporarily unavailable. Try again later."
         case .incomplete: "ChatGPT stopped before completing the answer. Try the question again."
         }
+    }
+}
+
+enum RetryWindow {
+    // Retry-After permits either seconds or a GMT HTTP date. An absent header
+    // gives us no basis for predicting when access will return.
+    static func deadline(_ raw: String?, now: Date = Date()) -> Date? {
+        guard let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        if let seconds = Int(value), (1...31_536_000).contains(seconds) {
+            return now.addingTimeInterval(TimeInterval(seconds))
+        }
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = TimeZone(secondsFromGMT: 0)
+        parser.dateFormat = "EEE',' dd MMM yyyy HH':'mm':'ss 'GMT'"
+        guard let date = parser.date(from: value), date > now else { return nil }
+        return date
+    }
+
+    static func message(service: String, until date: Date?) -> String {
+        guard let date else {
+            return "\(service) is limiting requests temporarily. Wait a little before asking again. Local math still works."
+        }
+        let time = date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .standard)
+        return "\(service) is limiting requests temporarily. Try again after \(time). Local math still works."
     }
 }
 

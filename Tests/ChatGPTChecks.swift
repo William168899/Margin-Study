@@ -219,6 +219,19 @@ private struct ChatGPTChecks {
         precondition(answer == "test")
         precondition(ChatGPTService.failure(json(["error": "invalid_grant"]), status: 400) == .token)
         precondition(ChatGPTService.failure(json(["detail": "unavailable"]), status: 403) == .restricted)
+        let now = Date(timeIntervalSince1970: 0)
+        precondition(RetryWindow.deadline("120", now: now) == now.addingTimeInterval(120))
+        precondition(RetryWindow.deadline("Thu, 01 Jan 1970 00:02:00 GMT", now: now) == now.addingTimeInterval(120))
+        for header in ["", "-15", "bad data", "0", "Thu, 01 Jan 1970 00:02:00 GMT"] {
+            precondition(RetryWindow.deadline(header) == nil)
+        }
+        precondition(ChatGPTService.failure(Data(), status: 429) == .rateLimited(until: nil))
+        let rate = ChatGPTService.failure(json(["error": ["code": "rate_limit_exceeded"]]), status: 429, retryAfter: "90")
+        guard case .rateLimited(let end?) = rate, (85...91).contains(end.timeIntervalSinceNow) else {
+            preconditionFailure("Missing retry date")
+        }
+        let cap = json(["error": ["code": "subscription_sharing_usage_limit_exceeded"]])
+        precondition(ChatGPTService.failure(cap, status: 429) == .usageLimit)
     }
 
     static func worksheet() -> ImportedQuestionImage {
@@ -255,6 +268,18 @@ private struct ChatGPTChecks {
             preconditionFailure("The provider accepted a partial answer after reaching the usage limit.")
         } catch ChatGPTError.usageLimit {}
         precondition(fixture.received.count == count + 2)
+        precondition(plan.usagePaused)
+        try await expectError(.usageLimit, plan: plan)
+        await plan.load(refresh: true)
+        let local = try await PracticeProvider.respond(to: "√144 + 2³", mode: .explain, image: nil,
+                                                       configuration: configuration)
+        precondition(local.contains("20") && fixture.received.count == count + 2)
+        plan.resumeUsage()
+        precondition(!plan.usagePaused && fixture.received.count == count + 2)
+        await plan.load()
+        precondition(fixture.received.count == count + 2)
+        await plan.load(refresh: true)
+        precondition(fixture.received.last == "/v1/models")
     }
 
     @MainActor
